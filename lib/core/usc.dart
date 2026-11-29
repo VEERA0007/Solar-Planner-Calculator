@@ -269,17 +269,42 @@ class UscRecord {
   double get blendedRate => totalUnits12 > 0 ? totalBill12 / totalUnits12 : 0;
 
   /// The 12 months ending at [end] (its month included). Months the portal did not return are 0.
+  /// If no label holds a month, the entries are placed by position: the list is oldest first and
+  /// ends at the month the record was fetched.
   UscWindow window12(DateTime end) {
+    final endMonth = DateTime(end.year, end.month);
+    final parsed = [for (final m in months) billMonthOf(m.month)];
     final byMonth = <String, UscMonth>{};
-    for (final m in months) {
-      final d = billMonthOf(m.month);
-      if (d != null) byMonth['${d.year}-${d.month}'] = m;
+    if (parsed.any((d) => d != null)) {
+      for (var i = 0; i < months.length; i++) {
+        final d = parsed[i];
+        if (d != null) byMonth['${d.year}-${d.month}'] = months[i];
+      }
+    } else {
+      final fetched = fetchedAt.toLocal();
+      for (var i = 0; i < months.length; i++) {
+        final back = months.length - 1 - i;
+        final d = DateTime(fetched.year, fetched.month - back);
+        byMonth['${d.year}-${d.month}'] = months[i];
+      }
     }
     final list = <UscMonth>[];
     for (var i = 11; i >= 0; i--) {
-      final d = DateTime(end.year, end.month - i);
+      final d = DateTime(endMonth.year, endMonth.month - i);
       final hit = byMonth['${d.year}-${d.month}'];
-      list.add(hit ?? UscMonth(month: billMonthLabel(d), units: 0, bill: 0, onPortal: false));
+      list.add(hit == null
+          ? UscMonth(month: billMonthLabel(d), units: 0, bill: 0, onPortal: false)
+          : UscMonth(
+              month: billMonthLabel(d),
+              units: hit.units,
+              bill: hit.bill,
+              arrears: hit.arrears,
+              paid: hit.paid,
+              adjust: hit.adjust,
+              balance: hit.balance,
+              onPortal: hit.onPortal,
+              present: hit.present,
+            ));
     }
     return UscWindow(list);
   }
@@ -437,20 +462,38 @@ const _shortMonthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'
 /// Label for a month as shown on the bill: "Nov 2026".
 String billMonthLabel(DateTime d) => '${_shortMonthNames[d.month - 1]} ${d.year}';
 
-/// Reads a bill label such as "Nov 2026", "November 2026" or "2026-11" into its month.
-/// Returns null when the label is not a month.
+/// Reads a bill label into its month. Handles "Nov 2026", "NOV-25", "November 2026",
+/// "2026-11", "2026-11-01T00:00:00", "11/2026", "01/11/2026" (day/month/year), "202511".
+/// Returns null when the label holds no month.
 DateTime? billMonthOf(String label) {
-  final text = label.trim();
-  final named = RegExp(r'([A-Za-z]{3,})\.?\s*(\d{4})').firstMatch(text);
-  if (named != null) {
-    final idx = _shortMonthNames.indexWhere((n) => n.toLowerCase() == named.group(1)!.substring(0, 3).toLowerCase());
-    if (idx >= 0) return DateTime(int.parse(named.group(2)!), idx + 1);
+  final t = label.trim().toLowerCase();
+  if (t.isEmpty) return null;
+
+  final name = RegExp(r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*').firstMatch(t);
+  if (name != null) {
+    final month = _shortMonthNames.indexWhere((n) => n.toLowerCase() == name.group(1));
+    final rest = t.replaceFirst(name.group(0)!, ' ');
+    final four = RegExp(r'(?<!\d)(\d{4})(?!\d)').firstMatch(rest);
+    final twos = RegExp(r'(?<!\d)(\d{2})(?!\d)').allMatches(rest).map((m) => m.group(1)!).toList();
+    final year = four != null ? int.parse(four.group(1)!) : (twos.isNotEmpty ? 2000 + int.parse(twos.last) : null);
+    if (month >= 0 && year != null) return DateTime(year, month + 1);
+    return null;
   }
-  final numeric = RegExp(r'(\d{4})[-/](\d{1,2})').firstMatch(text);
-  if (numeric != null) {
-    final m = int.parse(numeric.group(2)!);
-    if (m >= 1 && m <= 12) return DateTime(int.parse(numeric.group(1)!), m);
-  }
+
+  DateTime? make(int year, int month) => (month >= 1 && month <= 12) ? DateTime(year, month) : null;
+
+  final ym = RegExp(r'(?<!\d)(\d{4})[-/.](\d{1,2})(?!\d)').firstMatch(t);
+  if (ym != null) return make(int.parse(ym.group(1)!), int.parse(ym.group(2)!));
+
+  final dmy = RegExp(r'(?<!\d)\d{1,2}[-/.](\d{1,2})[-/.](\d{4})(?!\d)').firstMatch(t);
+  if (dmy != null) return make(int.parse(dmy.group(2)!), int.parse(dmy.group(1)!));
+
+  final my = RegExp(r'(?<!\d)(\d{1,2})[-/.](\d{4})(?!\d)').firstMatch(t);
+  if (my != null) return make(int.parse(my.group(2)!), int.parse(my.group(1)!));
+
+  final compact = RegExp(r'(?<!\d)(\d{4})(\d{2})(?!\d)').firstMatch(t);
+  if (compact != null) return make(int.parse(compact.group(1)!), int.parse(compact.group(2)!));
+
   return null;
 }
 

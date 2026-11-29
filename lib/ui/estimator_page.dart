@@ -113,15 +113,15 @@ class _EstimatorPageState extends State<EstimatorPage> {
   }
 
   /// Copies a fetched USC record into the estimator: units or bill, customer name and address.
-  void _applyUsc(UscRecord r) {
+  void _applyUsc(UscRecord r, UscWindow w) {
     setState(() {
       uscCtrl.text = r.usc;
-      if (r.avgUnits > 0) {
+      if (w.avgUnits > 0) {
         mode = 'units';
-        units.text = r.avgUnits.round().toString();
-      } else if (r.avgBill > 0) {
+        units.text = w.avgUnits.round().toString();
+      } else if (w.avgBill > 0) {
         mode = 'bill';
-        bill.text = r.avgBill.round().toString();
+        bill.text = w.avgBill.round().toString();
       }
       if (r.consumerName.isNotEmpty) name.text = r.consumerName;
       if (r.address.isNotEmpty) address.text = r.address;
@@ -631,6 +631,22 @@ class _EstimatorPageState extends State<EstimatorPage> {
               Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 12.5)),
             ]),
           ),
+          PopupMenuButton<UscRegion>(
+            tooltip: 'Choose state',
+            onSelected: _onHeaderState,
+            itemBuilder: (_) => [
+              for (final reg in UscRegion.values) PopupMenuItem<UscRegion>(value: reg, child: Text('${stateChipLabel(reg)} · ${reg.label}')),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(color: C.chip, borderRadius: BorderRadius.circular(14)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(stateChipLabel(_headerRegion), style: TextStyle(color: C.text, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                Icon(Icons.expand_more, size: 16, color: C.mute),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 4),
           IconButton(
             key: const ValueKey('saved-btn'),
             onPressed: () => setState(() {
@@ -1183,6 +1199,22 @@ class _EstimatorPageState extends State<EstimatorPage> {
   void _onUscDiscom(UscDiscom d) {
     final stateId = _stateIdFor(d.region);
     final discomId = _tariffIdFor(stateId, d.code);
+    if (discomId == null) return;
+    _applyDiscom(stateId, discomId);
+  }
+
+  /// The state shown in the header: follows the estimator's saved state.
+  UscRegion get _headerRegion => switch (s.prefs.stateId) {
+        'andhra_pradesh' => UscRegion.andhra,
+        'odisha' => UscRegion.odisha,
+        'chhattisgarh' => UscRegion.chhattisgarh,
+        _ => UscRegion.telangana,
+      };
+
+  /// A state picked in the header selects its first DISCOM; the USC panel follows it.
+  void _onHeaderState(UscRegion reg) {
+    final stateId = _stateIdFor(reg);
+    final discomId = _tariffIdFor(stateId, discomsFor(reg).first.code);
     if (discomId == null) return;
     _applyDiscom(stateId, discomId);
   }

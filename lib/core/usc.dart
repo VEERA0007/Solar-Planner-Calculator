@@ -268,6 +268,22 @@ class UscRecord {
   /// Rupees per unit over the billed months.
   double get blendedRate => totalUnits12 > 0 ? totalBill12 / totalUnits12 : 0;
 
+  /// The 12 months ending at [end] (its month included). Months the portal did not return are 0.
+  UscWindow window12(DateTime end) {
+    final byMonth = <String, UscMonth>{};
+    for (final m in months) {
+      final d = billMonthOf(m.month);
+      if (d != null) byMonth['${d.year}-${d.month}'] = m;
+    }
+    final list = <UscMonth>[];
+    for (var i = 11; i >= 0; i--) {
+      final d = DateTime(end.year, end.month - i);
+      final hit = byMonth['${d.year}-${d.month}'];
+      list.add(hit ?? UscMonth(month: billMonthLabel(d), units: 0, bill: 0, onPortal: false));
+    }
+    return UscWindow(list);
+  }
+
   Map<String, dynamic> toJson() => {
         'usc': usc,
         'discom': discom.code,
@@ -414,4 +430,47 @@ Uint8List? decodeCaptchaImage(String image) {
   } catch (_) {
     return null;
   }
+}
+
+const _shortMonthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// Label for a month as shown on the bill: "Nov 2026".
+String billMonthLabel(DateTime d) => '${_shortMonthNames[d.month - 1]} ${d.year}';
+
+/// Reads a bill label such as "Nov 2026", "November 2026" or "2026-11" into its month.
+/// Returns null when the label is not a month.
+DateTime? billMonthOf(String label) {
+  final text = label.trim();
+  final named = RegExp(r'([A-Za-z]{3,})\.?\s*(\d{4})').firstMatch(text);
+  if (named != null) {
+    final idx = _shortMonthNames.indexWhere((n) => n.toLowerCase() == named.group(1)!.substring(0, 3).toLowerCase());
+    if (idx >= 0) return DateTime(int.parse(named.group(2)!), idx + 1);
+  }
+  final numeric = RegExp(r'(\d{4})[-/](\d{1,2})').firstMatch(text);
+  if (numeric != null) {
+    final m = int.parse(numeric.group(2)!);
+    if (m >= 1 && m <= 12) return DateTime(int.parse(numeric.group(1)!), m);
+  }
+  return null;
+}
+
+/// The 12 months ending at a chosen month (oldest first). Months not on the portal count as 0.
+class UscWindow {
+  /// Exactly 12 entries, oldest first. The last one is the chosen month.
+  final List<UscMonth> months;
+
+  const UscWindow(this.months);
+
+  UscMonth get selected => months.last;
+  int get verified => months.where((m) => m.onPortal).length;
+  int get missing => months.length - verified;
+  double get totalUnits => months.fold<double>(0, (a, m) => a + m.units);
+  double get totalBill => months.fold<double>(0, (a, m) => a + m.bill);
+
+  /// Average over all 12 months. Months with no figure count as 0.
+  double get avgUnits => months.isEmpty ? 0 : totalUnits / months.length;
+  double get avgBill => months.isEmpty ? 0 : totalBill / months.length;
+
+  /// Rupees per unit over the 12 months.
+  double get blendedRate => totalUnits > 0 ? totalBill / totalUnits : 0;
 }

@@ -32,7 +32,7 @@ class UscLink {
 /// 12-month averages, chart and DISCOM ledger. Placed inside the Monthly card.
 class UscSection extends StatefulWidget {
   final UscSource? source;
-  final void Function(UscRecord record) onApply;
+  final void Function(UscRecord record, UscWindow window) onApply;
   /// Called after the user picks a different DISCOM in this panel.
   final void Function(UscDiscom discom)? onDiscomChanged;
   final UscLink link;
@@ -83,6 +83,8 @@ class _UscSectionState extends State<UscSection> {
   String? error;
   String? notice;
   UscRecord? result;
+  /// The month the 12-month window ends on. Picked in the USC History card.
+  DateTime endMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
   @override
   void initState() {
@@ -367,24 +369,25 @@ class _UscSectionState extends State<UscSection> {
       if (showPaste) _pasteBox(),
       const SizedBox(height: 10),
       _infoBox(Icons.receipt_long_outlined, C.green, 'Monthly units & bills are synced automatically from official government DISCOM portals.'),
-      if (r != null) ..._resultBlocks(r),
+      if (r != null) ..._resultBlocks(r, r.window12(endMonth)),
     ]);
   }
 
-  /// "4-State DISCOM Portal Interlink": state chips, 13-month range, DISCOM buttons.
+  /// "USC History": the 12-month window, the searching end month and the DISCOM buttons.
+  /// The state is picked in the estimator header, beside the bookmark icon.
   Widget _interlink() {
     final d = _d;
     final now = DateTime.now();
-    final end = DateTime(now.year, now.month);
-    final start = DateTime(now.year, now.month - 12);
+    final options = [for (var i = 0; i < 36; i++) DateTime(now.year, now.month - i)];
+    final start = DateTime(endMonth.year, endMonth.month - 11);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(Icons.public, color: C.orange, size: 20),
+          Icon(Icons.history, color: C.orange, size: 20),
           const SizedBox(width: 8),
-          const Expanded(child: Text('4-State DISCOM Portal Interlink', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+          const Expanded(child: Text('USC History', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
           uscPill('Auto-Detected: ${d.code}', C.green),
         ]),
         const SizedBox(height: 12),
@@ -396,35 +399,33 @@ class _UscSectionState extends State<UscSection> {
             Row(children: [
               Icon(Icons.schedule, color: C.amber, size: 18),
               const SizedBox(width: 8),
-              Expanded(child: Text('13-Mo Range: ${_monthLabel(start)} to ${_monthLabel(end)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9A4A00)))),
+              Expanded(child: Text('12-Month Range: ${_monthLabel(start)} to ${_monthLabel(endMonth)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9A4A00)))),
             ]),
             const SizedBox(height: 8),
-            uscPill('12 Mo + Current (13 Mo)', C.orange, solid: true),
+            uscPill('12 Months ending ${_monthLabel(endMonth)}', C.orange, solid: true),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: Text('Searching End Month:', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800))),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.amber.withValues(alpha: .6))),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${_monthNames[now.month - 1]} ${now.year}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(width: 6),
-                  Icon(Icons.expand_more, size: 18, color: C.mute),
-                ]),
+              PopupMenuButton<DateTime>(
+                tooltip: 'Choose end month',
+                initialValue: endMonth,
+                onSelected: (m) => setState(() => endMonth = m),
+                itemBuilder: (_) => [
+                  for (final m in options) PopupMenuItem<DateTime>(value: m, child: Text(_monthLabel(m), style: const TextStyle(fontWeight: FontWeight.w700))),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.amber.withValues(alpha: .6))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_monthLabel(endMonth), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 6),
+                    Icon(Icons.expand_more, size: 18, color: C.mute),
+                  ]),
+                ),
               ),
             ]),
           ]),
         ),
-        const SizedBox(height: 12),
-        Row(children: [
-          for (final reg in UscRegion.values)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: _stateButton(reg),
-              ),
-            ),
-        ]),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
@@ -442,31 +443,6 @@ class _UscSectionState extends State<UscSection> {
         const Divider(height: 18),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final x in discomsFor(_region)) _discomButton(x)]),
       ]),
-    );
-  }
-
-  Widget _stateButton(UscRegion reg) {
-    final on = region == reg;
-    return GestureDetector(
-      onTap: () => setState(() {
-        region = reg;
-        discom = discomsFor(reg).first;
-        _notifyDiscom();
-        result = null;
-        error = null;
-        notice = null;
-        captcha.clear();
-      }),
-      child: Container(
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: on ? C.orange : C.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: on ? C.orange : C.line),
-        ),
-        child: Text(stateChipLabel(reg), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: on ? Colors.white : C.text)),
-      ),
     );
   }
 
@@ -498,10 +474,10 @@ class _UscSectionState extends State<UscSection> {
     );
   }
 
-  List<Widget> _resultBlocks(UscRecord r) {
-    final ledger = r.months;
-    final missing = r.missingMonths;
-    final total = r.months.length;
+  List<Widget> _resultBlocks(UscRecord r, UscWindow w) {
+    final ledger = w.months;
+    final sel = w.selected;
+    final range = '${ledger.first.month} to ${ledger.last.month}';
     return [
       const SizedBox(height: 14),
       // USC card
@@ -515,7 +491,7 @@ class _UscSectionState extends State<UscSection> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('USC #${r.usc}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 6),
-                uscPill('${r.verifiedMonths}/$total Portal Verified', C.green),
+                uscPill('${w.verified}/12 Portal Verified', C.green),
                 const SizedBox(height: 6),
                 Text('${r.discom.region.label} (${r.discom.code}) · Verified live from the official DISCOM portal',
                     style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35)),
@@ -542,17 +518,39 @@ class _UscSectionState extends State<UscSection> {
       ),
       if (r.bill != null) ...[const SizedBox(height: 12), _officialBill(r)],
       const SizedBox(height: 12),
+      // Selected month: its units and amount, or 0 when the portal has no figure for it.
+      Panel(
+        border: (sel.onPortal ? C.green : C.amber).withValues(alpha: .5),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('Selected month: ${sel.month}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+            uscPill(sel.onPortal ? 'On portal' : 'Not on portal', sel.onPortal ? C.green : C.amber),
+          ]),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text('${groupIndian(sel.units.round())} kWh · ₹${groupIndian(sel.bill.round())}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 28)),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            sel.onPortal ? 'Units and amount for this month from the portal.' : 'No figure on the portal for this month, so it shows 0.',
+            style: TextStyle(color: C.mute, fontSize: 12.5),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
       Row(children: [
-        Expanded(child: _avgCard('12-Mo Verified Avg Units', '${r.avgUnits.round()} kWh', 'Total (${_range(r)}): ${groupIndian(r.totalUnits12.round())} kWh', C.amber)),
+        Expanded(child: _avgCard('12-Mo Avg Units', '${w.avgUnits.round()} kWh', 'Total ($range): ${groupIndian(w.totalUnits.round())} kWh', C.amber)),
         const SizedBox(width: 10),
-        Expanded(child: _avgCard('12-Mo Verified Avg Bill', '₹${groupIndian(r.avgBill.round())}', 'Period ${_money2(r.totalBill12)} · Peak ${_peak(r)}', C.green)),
+        Expanded(child: _avgCard('12-Mo Avg Bill', '₹${groupIndian(w.avgBill.round())}', 'Total ${_money2(w.totalBill)} · Peak ${_peakOf(ledger)}', C.green)),
       ]),
       const SizedBox(height: 12),
       Row(children: [
         Icon(Icons.trending_up, size: 18, color: C.green),
         const SizedBox(width: 6),
-        Expanded(child: Text('${_range(r)} (12M Live)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
-        Text('Blended ₹${r.blendedRate.toStringAsFixed(2)}/kWh', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: C.green)),
+        Expanded(child: Text('$range (12M)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+        Text('Blended ₹${w.blendedRate.toStringAsFixed(2)}/kWh', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: C.green)),
       ]),
       const SizedBox(height: 8),
       Panel(
@@ -566,14 +564,14 @@ class _UscSectionState extends State<UscSection> {
           ),
           const SizedBox(height: 6),
           Row(children: [
-            Expanded(child: Text('#1 Verified: ${ledger.isEmpty ? '' : ledger.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
-            Text('Latest: ${ledger.isEmpty ? '' : ledger.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
+            Expanded(child: Text('#1: ${ledger.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
+            Text('Latest: ${ledger.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
           ]),
         ]),
       ),
-      if (missing > 0) ...[
+      if (w.missing > 0) ...[
         const SizedBox(height: 8),
-        Text('$missing of 12 months not on the portal. They count as 0.', style: TextStyle(color: C.amber, fontWeight: FontWeight.w700, fontSize: 12.5)),
+        Text('${w.missing} of 12 months not on the portal. They count as 0.', style: TextStyle(color: C.amber, fontWeight: FontWeight.w700, fontSize: 12.5)),
       ],
       const SizedBox(height: 12),
       Row(children: [
@@ -582,7 +580,7 @@ class _UscSectionState extends State<UscSection> {
         InkWell(
           onTap: () => setState(() => showLedger = !showLedger),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(showLedger ? 'Hide $total-Mo DISCOM Bills' : 'Show $total-Mo DISCOM Bills', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            Text(showLedger ? 'Hide 12-Mo DISCOM Bills' : 'Show 12-Mo DISCOM Bills', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
             Icon(showLedger ? Icons.expand_less : Icons.expand_more, size: 18),
           ]),
         ),
@@ -593,9 +591,9 @@ class _UscSectionState extends State<UscSection> {
         width: double.infinity,
         child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
-          onPressed: () => widget.onApply(r),
+          onPressed: () => widget.onApply(r, w),
           child: Text(
-            'Synced (${_range(r)}): ${r.avgUnits.round()} kWh/mo · ₹${groupIndian(r.avgBill.round())}/mo',
+            'Synced ($range): ${w.avgUnits.round()} kWh/mo · ₹${groupIndian(w.avgBill.round())}/mo',
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
@@ -825,14 +823,7 @@ class _UscSectionState extends State<UscSection> {
         ]),
       );
 
-  String _range(UscRecord r) {
-    final l = r.last12;
-    if (l.isEmpty) return '';
-    return '${l.first.month} to ${l.last.month}';
-  }
-
-  String _peak(UscRecord r) {
-    final l = r.last12;
+  String _peakOf(List<UscMonth> l) {
     if (l.isEmpty) return '';
     var best = l.first;
     for (final m in l) {

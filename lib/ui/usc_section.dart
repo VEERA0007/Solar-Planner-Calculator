@@ -618,7 +618,7 @@ class _UscSectionState extends State<UscSection> {
     final rows = <(String, String)>[
       ('Consumer name', dash(r.consumerName)),
       ('USC / service no.', r.usc),
-      ('Mobile', dash(_portalValue(r, const ['adephno']))),
+      ('Mobile', dash(_mobileValue(r))),
       ('Address', dash(r.address)),
       ('Category', dash(_portalValue(r, const ['catdecode']))),
       ('Contract load', load),
@@ -638,6 +638,17 @@ class _UscSectionState extends State<UscSection> {
         for (final (k, v) in rows) _detailRow(k, v),
       ]),
     );
+  }
+
+  /// The consumer's own mobile: a portal field whose name says mobile and holds 10 or more digits.
+  /// ADEPHNO is the Assistant Divisional Engineer's office line, shared by many consumers, so it is never used.
+  String _mobileValue(UscRecord r) {
+    for (final e in r.portalFields.entries) {
+      final key = e.key.toLowerCase();
+      if (key.contains('ade') || !key.contains('mob')) continue;
+      if (RegExp(r'\d').allMatches(e.value).length >= 10) return e.value;
+    }
+    return '';
   }
 
   /// The portal's value for the first matching field name, ignoring case. Empty when absent.

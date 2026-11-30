@@ -253,4 +253,7 @@ String fmt1(num n) {
 String fmtPowerKw(double kw) => kw.abs() < 1 ? '${groupIndian((kw * 1000).round())} W' : '${kw.toStringAsFixed(2)} kW';
 
 /// Energy as kWh below 1,000 kWh, otherwise MWh (2 decimals).
+/// Lifetime generation in MWh (2 decimals), always.
+String fmtMwh(double kwh) => '${(kwh / 1000).toStringAsFixed(2)} MWh';
+
 String fmtEnergyKwh(double kwh) => kwh.abs() < 1000 ? '${kwh.toStringAsFixed(2)} kWh' : '${(kwh / 1000).toStringAsFixed(2)} MWh';

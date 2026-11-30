@@ -246,6 +246,47 @@ class InverterPlantOption {
       );
 }
 
+/// One inverter under a plant: its own live power, today's and total generation.
+class InverterDevice {
+  final String sn;
+  final String name;
+  final String status;
+  final double currentKw;
+  final double todayKwh;
+  final double totalKwh;
+  final double ratedKw;
+
+  const InverterDevice({
+    required this.sn,
+    this.name = '',
+    this.status = '',
+    this.currentKw = 0,
+    this.todayKwh = 0,
+    this.totalKwh = 0,
+    this.ratedKw = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'sn': sn,
+        'name': name,
+        'status': status,
+        'currentKw': currentKw,
+        'todayKwh': todayKwh,
+        'totalKwh': totalKwh,
+        'ratedKw': ratedKw,
+      };
+
+  factory InverterDevice.fromJson(Map<String, dynamic> j) => InverterDevice(
+        sn: (j['sn'] as String?) ?? '',
+        name: (j['name'] as String?) ?? '',
+        status: (j['status'] as String?) ?? '',
+        currentKw: (j['currentKw'] as num?)?.toDouble() ?? 0,
+        todayKwh: (j['todayKwh'] as num?)?.toDouble() ?? 0,
+        totalKwh: (j['totalKwh'] as num?)?.toDouble() ?? 0,
+        ratedKw: (j['ratedKw'] as num?)?.toDouble() ?? 0,
+      );
+}
+
 class InverterSnapshot {
   final String brand;
   final String authMode;
@@ -270,6 +311,9 @@ class InverterSnapshot {
   /// Logger (data collector) serial number, if the portal returns it.
   final String loggerSerial;
 
+  /// Every inverter under this plant (empty when the portal gives plant totals only).
+  final List<InverterDevice> devices;
+
   const InverterSnapshot({
     required this.brand,
     required this.authMode,
@@ -288,6 +332,7 @@ class InverterSnapshot {
     required this.syncedAt,
     this.note = '',
     this.plants = const [],
+    this.devices = const [],
     this.plantId = '',
     this.loggerSerial = '',
   });
@@ -313,12 +358,14 @@ class InverterSnapshot {
         'syncedAt': syncedAt,
         'note': note,
         'plants': plants.map((e) => e.toJson()).toList(),
+        'devices': devices.map((e) => e.toJson()).toList(),
         'plantId': plantId,
         'loggerSerial': loggerSerial,
       };
 
   factory InverterSnapshot.fromJson(Map<String, dynamic> j) => InverterSnapshot(
         plants: [for (final e in (j['plants'] as List?) ?? const []) if (e is Map) InverterPlantOption.fromJson(e.cast<String, dynamic>())],
+        devices: [for (final e in (j['devices'] as List?) ?? const []) if (e is Map) InverterDevice.fromJson(e.cast<String, dynamic>())],
         plantId: (j['plantId'] as String?) ?? '',
         loggerSerial: (j['loggerSerial'] as String?) ?? '',
         brand: (j['brand'] as String?) ?? 'soliscloud',
@@ -1599,6 +1646,25 @@ class BackendService {
     return v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
   }
 
+  /// Reads each device's own power and generation, using the same field names as the plant totals.
+  static List<InverterDevice> _devicesFrom(List<Map<String, dynamic>> list) {
+    final out = <InverterDevice>[];
+    for (final d in list) {
+      final sn = _pickStr(d, ['deviceSn', 'sn', 'alias']);
+      if (sn.isEmpty) continue;
+      out.add(InverterDevice(
+        sn: sn,
+        name: _pickStr(d, ['alias', 'deviceName', 'name']).isEmpty ? sn : _pickStr(d, ['alias', 'deviceName', 'name']),
+        status: _str(d['status'] ?? d['deviceStatus']),
+        currentKw: _toKwSmart(_pickNum(d, ['pac', 'power', 'currentPower', 'ppv']), '') ?? 0,
+        todayKwh: _pickNum(d, ['eToday', 'energyToday', 'todayEnergy', 'e_today']) ?? 0,
+        totalKwh: _pickNum(d, ['eTotal', 'energyTotal', 'totalEnergy']) ?? 0,
+        ratedKw: _toKwSmart(_pickNum(d, ['nominalPower', 'nominal_Power']), 'w') ?? 0,
+      ));
+    }
+    return out;
+  }
+
   static String _pickStr(Map<String, dynamic>? m, List<String> keys) {
     if (m == null) return '';
     for (final k in keys) {
@@ -2845,6 +2911,7 @@ class BackendService {
     Map<String, dynamic> chosenDevice = const {};
     Map<String, dynamic> chosenPlantData = const {};
     var matchedInvSn = config.inverterSerial.trim();
+    var allDevices = <Map<String, dynamic>>[];
 
     for (final pid in plantIds) {
       try {
@@ -2861,6 +2928,7 @@ class BackendService {
         final pData = _asMap(devJson?['plantData']) ?? const <String, dynamic>{};
         if (devs.isNotEmpty) {
           chosenPid = pid;
+          allDevices = devs;
           chosenPlantData = pData;
           chosenDevice = devs.first;
           matchedInvSn = _pickStr(devs.first, ['deviceSn', 'sn', 'alias']);
@@ -2932,6 +3000,7 @@ class BackendService {
       ok: true,
       snapshot: InverterSnapshot(
         brand: 'growatt',
+        devices: _devicesFrom(allDevices),
         authMode: config.authMode,
         plantName: plantName.isNotEmpty ? plantName : 'Growatt Solar Plant',
         plantStatus: plantStatus,
@@ -3330,6 +3399,7 @@ class BackendService {
     return InverterSnapshot(
       brand: brandId,
       plants: snap.plants,
+      devices: snap.devices,
       plantId: snap.plantId,
       loggerSerial: snap.loggerSerial,
       authMode: snap.authMode,

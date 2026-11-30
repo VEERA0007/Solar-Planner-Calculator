@@ -252,6 +252,8 @@ class AppState extends ChangeNotifier {
   List<ApplRecord> applHistory = [];
   InverterConfig inverterCfg = InverterConfig();
   InverterSnapshot? inverterSnap;
+  /// Serial number of the inverter the welcome card shows, when the plant has several.
+  String inverterDeviceSn = '';
   List<UscHistoryItem> uscHistory = [];
   List<InverterLoginItem> inverterLogins = [];
 
@@ -305,6 +307,7 @@ class AppState extends ChangeNotifier {
       if (ic != null) inverterCfg = InverterConfig.fromJson(ic);
       final isnp = obj('inverter_snap');
       if (isnp != null) inverterSnap = InverterSnapshot.fromJson(isnp);
+      inverterDeviceSn = _p?.getString('inverter_device_sn') ?? '';
       final il = list('inverter_logins');
       if (il != null) inverterLogins = il.whereType<Map>().map((e) => InverterLoginItem.fromJson(e.cast<String, dynamic>())).toList();
       final uh = list('usc_history');
@@ -365,6 +368,7 @@ class AppState extends ChangeNotifier {
 
   void saveInverter() {
     _save('inverter_cfg', inverterCfg.toJson());
+    _p?.setString('inverter_device_sn', inverterDeviceSn);
     if (inverterSnap != null) {
       _save('inverter_snap', inverterSnap!.toJson());
     } else {

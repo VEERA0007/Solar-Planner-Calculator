@@ -36,6 +36,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   Timer? _tick;
+  Timer? _hourly;
   DateTime _now = DateTime.now();
   DayInfo? _info;
   int _infoKey = -1;
@@ -44,6 +45,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _hourly = Timer.periodic(const Duration(hours: 1), (_) => _hourlyAutoSync());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
@@ -57,6 +59,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _tick?.cancel();
+    _hourly?.cancel();
     super.dispose();
   }
 
@@ -154,7 +157,9 @@ class _HomePageState extends State<HomePage> {
     }
     soFar = soFar / 1000 * site.kwp * s.pr;
     final snap = s.inverterSnap;
-    final live = snap != null && snap.currentKw > 0 ? snap.currentKw : (irr == null ? 0.0 : site.kwp * irr.ghi / 1000 * s.pr);
+    final dev = snap == null ? null : _selectedInverter(s, snap);
+    final liveKw = dev?.currentKw ?? snap?.currentKw ?? 0;
+    final live = snap != null && liveKw > 0 ? liveKw : (irr == null ? 0.0 : site.kwp * irr.ghi / 1000 * s.pr);
     final load = s.dailyLoad;
     final act = s.activeNow(now);
     final net = potential - load;
@@ -336,14 +341,43 @@ class _HomePageState extends State<HomePage> {
                 Text(
                   snap == null
                       ? 'Manufacturer Website Login · API Integration'
-                      : '${fmtPowerKw(snap.currentKw)} live · ${fmtEnergyKwh(snap.todayKwh)} today · ${_loggerLine(snap)}',
+                      : '${fmtPowerKw(dev?.currentKw ?? snap.currentKw)} live · ${fmtEnergyKwh(dev?.todayKwh ?? snap.todayKwh)} today · ${_loggerLine(snap)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: snap != null ? C.green : C.mute, fontSize: 12),
                 ),
+                if (snap != null)
+                  Text(
+                    'Total yield ${fmtMwh(dev?.totalKwh ?? snap.totalKwh)} since installation',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: C.mute, fontSize: 12),
+                  ),
               ]),
             ),
             const SizedBox(width: 8),
+            if (snap != null && snap.devices.length > 1) ...[
+              PopupMenuButton<String>(
+                tooltip: 'Choose inverter',
+                onSelected: (sn) => _pickInverter(s, sn),
+                itemBuilder: (_) => [
+                  for (final d in snap.devices)
+                    PopupMenuItem<String>(
+                      value: d.sn,
+                      child: Text(d.sn == dev?.sn ? '${d.name}  ✓' : d.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(color: C.chipBlue, borderRadius: BorderRadius.circular(12)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('Inverter', style: TextStyle(color: C.sky, fontWeight: FontWeight.w800, fontSize: 12)),
+                    Icon(Icons.arrow_drop_down, color: C.sky, size: 18),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
             if (snap != null && snap.plants.length > 1) ...[
               PopupMenuButton<String>(
                 tooltip: 'Choose plant',
@@ -661,6 +695,48 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// The inverter the card shows: the chosen one, else the first. Null when the plant gives totals only.
+  InverterDevice? _selectedInverter(AppState s, InverterSnapshot snap) {
+    if (snap.devices.isEmpty) return null;
+    return snap.devices.where((d) => d.sn == s.inverterDeviceSn).firstOrNull ?? snap.devices.first;
+  }
+
+  void _pickInverter(AppState s, String sn) {
+    s.inverterDeviceSn = sn;
+    s.saveInverter();
+    setState(() {});
+  }
+
+  /// Every hour while the app is open. Only accounts that need no password are synced here:
+  /// website logins need the password each time, so they sync when you tap Sync.
+  Future<void> _hourlyAutoSync() async {
+    if (!mounted) return;
+    final s = widget.state;
+    final cfg = s.inverterCfg;
+    final active = _activeInverterAccount(s);
+    if (active == null || cfg.authMode == 'website') return;
+    final res = await BackendService.syncInverter(
+      rawBaseUrl: s.prefs.backendUrl,
+      config: cfg,
+      password: '',
+      apiSecret: '',
+    );
+    if (!mounted || !res.ok || res.snapshot == null) return;
+    s.inverterSnap = res.snapshot;
+    s.saveInverter();
+    s.addInverterLogin(InverterLoginItem(
+      at: DateTime.now(),
+      brand: active.brand,
+      authMode: active.authMode,
+      account: active.account,
+      ok: true,
+      message: 'Hourly sync',
+      cfg: cfg,
+      snap: res.snapshot,
+    ));
+    setState(() {});
+  }
+
   /// The saved account that is connected now, if it was saved.
   InverterLoginItem? _activeInverterAccount(AppState s) {
     final c = s.inverterCfg;
@@ -717,6 +793,15 @@ class _HomePageState extends State<HomePage> {
           const Expanded(child: Text('Inverter Accounts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
           Text('${items.length} saved', style: TextStyle(color: C.mute, fontSize: 12)),
         ]),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: OutlinedButton.icon(
+            onPressed: () => showInverterSyncDialog(context, s),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Add inverter'),
+          ),
+        ),
         const SizedBox(height: 10),
         if (items.isEmpty)
           Text('No inverter accounts yet. Log in once in Manage Inverter and it is saved here.', style: TextStyle(color: C.mute, fontSize: 12.5))

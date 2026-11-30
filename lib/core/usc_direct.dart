@@ -56,6 +56,10 @@ class DirectUscSource implements UscSource {
       discom: discom,
       consumerName: res.consumerName,
       address: res.address,
+      contractedLoadKw: res.contractedLoadKw,
+      phaseType: res.phaseType,
+      billDate: res.billDate,
+      portalFields: res.raw,
       fetchedAt: DateTime.now(),
       months: months,
     );

@@ -232,6 +232,16 @@ class UscRecord {
   /// Current bill details. Null when the portal did not return them.
   final BillDetail? bill;
 
+  /// Contracted load in kW, and 'single_phase' / 'three_phase' / '' when the portal did not say.
+  final double? contractedLoadKw;
+  final String phaseType;
+
+  /// Latest bill date as the portal shows it.
+  final String billDate;
+
+  /// Every plain value the portal returned with the bill, keyed by the portal's field name.
+  final Map<String, String> portalFields;
+
   const UscRecord({
     required this.usc,
     required this.discom,
@@ -240,6 +250,10 @@ class UscRecord {
     required this.fetchedAt,
     this.address = '',
     this.bill,
+    this.contractedLoadKw,
+    this.phaseType = '',
+    this.billDate = '',
+    this.portalFields = const {},
   });
 
   /// The most recent 12 months (oldest first). Missing months count as 0.
@@ -317,6 +331,10 @@ class UscRecord {
         'fetchedAt': fetchedAt.toIso8601String(),
         'months': months.map((m) => m.toJson()).toList(),
         'bill': bill?.toJson(),
+        'contractedLoadKw': contractedLoadKw,
+        'phaseType': phaseType,
+        'billDate': billDate,
+        'portalFields': portalFields,
       };
 
   /// Returns null when the saved data is damaged or its DISCOM is no longer known.
@@ -333,6 +351,10 @@ class UscRecord {
         fetchedAt: DateTime.parse(j['fetchedAt'] as String),
         months: (j['months'] as List).map((e) => UscMonth.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
         bill: b is Map ? BillDetail.fromJson(Map<String, dynamic>.from(b)) : null,
+        contractedLoadKw: (j['contractedLoadKw'] as num?)?.toDouble(),
+        phaseType: j['phaseType'] as String? ?? '',
+        billDate: j['billDate'] as String? ?? '',
+        portalFields: (j['portalFields'] as Map?)?.map((k, v) => MapEntry(k.toString(), v.toString())) ?? const {},
       );
     } catch (_) {
       return null;

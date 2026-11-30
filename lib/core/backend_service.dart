@@ -83,6 +83,8 @@ class UscBillResult {
   final double? contractedLoadKw;
   final String phaseType;
   final String billDate;
+  /// Every plain value the portal returned with the bill, keyed by the portal's own field name.
+  final Map<String, String> raw;
   final String ebillUrl;
   final List<UscMonthEntry> history;
   final String verificationStep; // none | captcha_required | mobile_required | not_found | portal_manual_or_paste
@@ -103,6 +105,7 @@ class UscBillResult {
     this.contractedLoadKw,
     this.phaseType = '',
     this.billDate = '',
+    this.raw = const {},
     this.ebillUrl = '',
     this.history = const [],
     this.verificationStep = 'none',
@@ -858,6 +861,7 @@ class BackendService {
             contractedLoadKw: (loadKw != null && loadKw > 0) ? loadKw : null,
             phaseType: phase,
             billDate: billDate,
+            raw: _scalarMap(dlData),
             ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
             history: history,
             verificationStep: 'none',
@@ -4064,4 +4068,17 @@ class BackendService {
     }
     return _bytesToHex(out);
   }
+}
+
+/// Keeps the plain values of a portal payload (text, numbers, yes/no), keyed by the portal's field name.
+Map<String, String> _scalarMap(Map<String, dynamic>? m) {
+  final out = <String, String>{};
+  if (m == null) return out;
+  m.forEach((k, v) {
+    if (v is String || v is num || v is bool) {
+      final text = v.toString().trim();
+      if (text.isNotEmpty && text.toLowerCase() != 'null') out[k] = text;
+    }
+  });
+  return out;
 }

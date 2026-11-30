@@ -516,6 +516,8 @@ class _UscSectionState extends State<UscSection> {
           ]),
         ]),
       ),
+      const SizedBox(height: 12),
+      _consumerPanel(r),
       if (r.bill != null) ...[const SizedBox(height: 12), _officialBill(r)],
       const SizedBox(height: 12),
       // Selected month: its units and amount, or 0 when the portal has no figure for it.
@@ -601,6 +603,55 @@ class _UscSectionState extends State<UscSection> {
       ),
     ];
   }
+
+  /// Consumer name, USC number, address, contract load, phase and every field the portal returned.
+  Widget _consumerPanel(UscRecord r) {
+    String dash(String v) => v.isEmpty ? 'Not returned by portal' : v;
+    final load = r.contractedLoadKw == null || r.contractedLoadKw! <= 0
+        ? 'Not returned by portal'
+        : '${r.contractedLoadKw! % 1 == 0 ? r.contractedLoadKw!.toStringAsFixed(0) : r.contractedLoadKw!.toStringAsFixed(2)} kW';
+    final phase = switch (r.phaseType) {
+      'three_phase' => 'Three phase',
+      'single_phase' => 'Single phase',
+      _ => 'Not returned by portal',
+    };
+    final rows = <(String, String)>[
+      ('Consumer name', dash(r.consumerName)),
+      ('USC / service no.', r.usc),
+      ('Address', dash(r.address)),
+      ('Contract load', load),
+      ('Phase', phase),
+      ('Latest bill date', dash(r.billDate)),
+      ('DISCOM', '${r.discom.region.label} · ${r.discom.code}'),
+    ];
+    final extra = r.portalFields.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    return Panel(
+      border: C.blue.withValues(alpha: .4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.person_outline, color: C.blue, size: 20),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Consumer & Connection Details', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+        ]),
+        const SizedBox(height: 12),
+        for (final (k, v) in rows) _detailRow(k, v),
+        if (extra.isNotEmpty) ...[
+          const Divider(height: 22),
+          Text('All fields on the portal bill (${extra.length})', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800, fontSize: 13)),
+          const SizedBox(height: 8),
+          for (final e in extra) _detailRow(e.key.replaceAll('_', ' ').toLowerCase(), e.value),
+        ],
+      ]),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 128, child: Text(label, style: TextStyle(color: C.mute, fontSize: 12.5, fontWeight: FontWeight.w700))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700))),
+        ]),
+      );
 
   Widget _officialBill(UscRecord r) {
     final b = r.bill!;

@@ -604,7 +604,7 @@ class _UscSectionState extends State<UscSection> {
     ];
   }
 
-  /// Consumer name, USC number, address, contract load, phase and every field the portal returned.
+  /// Consumer name, USC number, mobile, address, category, contract load, phase and bill date.
   Widget _consumerPanel(UscRecord r) {
     String dash(String v) => v.isEmpty ? 'Not returned by portal' : v;
     final load = r.contractedLoadKw == null || r.contractedLoadKw! <= 0
@@ -618,13 +618,14 @@ class _UscSectionState extends State<UscSection> {
     final rows = <(String, String)>[
       ('Consumer name', dash(r.consumerName)),
       ('USC / service no.', r.usc),
+      ('Mobile', dash(_portalValue(r, const ['adephno']))),
       ('Address', dash(r.address)),
+      ('Category', dash(_portalValue(r, const ['catdecode']))),
       ('Contract load', load),
       ('Phase', phase),
       ('Latest bill date', dash(r.billDate)),
       ('DISCOM', '${r.discom.region.label} · ${r.discom.code}'),
     ];
-    final extra = r.portalFields.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     return Panel(
       border: C.blue.withValues(alpha: .4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -635,14 +636,16 @@ class _UscSectionState extends State<UscSection> {
         ]),
         const SizedBox(height: 12),
         for (final (k, v) in rows) _detailRow(k, v),
-        if (extra.isNotEmpty) ...[
-          const Divider(height: 22),
-          Text('All fields on the portal bill (${extra.length})', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800, fontSize: 13)),
-          const SizedBox(height: 8),
-          for (final e in extra) _detailRow(e.key.replaceAll('_', ' ').toLowerCase(), e.value),
-        ],
       ]),
     );
+  }
+
+  /// The portal's value for the first matching field name, ignoring case. Empty when absent.
+  String _portalValue(UscRecord r, List<String> names) {
+    for (final e in r.portalFields.entries) {
+      if (names.contains(e.key.toLowerCase())) return e.value;
+    }
+    return '';
   }
 
   Widget _detailRow(String label, String value) => Padding(

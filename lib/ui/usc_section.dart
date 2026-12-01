@@ -619,7 +619,7 @@ class _UscSectionState extends State<UscSection> {
       ('Consumer name', dash(r.consumerName)),
       ('USC / service no.', r.usc),
       ('Address', dash(r.address)),
-      ('Category', dash(_portalValue(r, const ['catdecode']))),
+      ('Category', dash(_portalValue(r, const ['catdecode', 'category', 'catname', 'cat', 'catcode']))),
       ('Contract load', load),
       ('Phase', phase),
       ('Latest bill date', dash(r.billDate)),

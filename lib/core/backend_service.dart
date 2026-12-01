@@ -877,11 +877,22 @@ class BackendService {
       if (dlData != null) {
         final dlUnits = _toDouble(dlData['BLDUNITS'] ?? dlData['UNITS'] ?? dlData['BILLEDUNITS']);
         final dlBill = _toDouble(dlData['BILLAMT'] ?? dlData['NETAMT'] ?? dlData['CURDEMAND'] ?? dlData['TOTALAMOUNT']);
-        final cname = _str(dlData['CTNAME'] ?? dlData['CUSTOMERNAME']);
-        final addr = _str(dlData['ADDRESS'] ?? dlData['CUSTOMERADD']);
-        final billDate = _str(dlData['BLDT'] ?? dlData['CTPRESENTDT']);
-        final loadKw = _optDouble(dlData['CTLOAD']);
-        final phaseNum = _toDouble(dlData['CTMTRPHASE']).round();
+        // Read every scalar in the payload, at any depth, so field names can vary.
+        final flat = _flatScalars(dlRaw);
+        String pick(List<String> keys) {
+          for (final k in keys) {
+            final hit = flat.entries.where((e) => e.key.toLowerCase() == k.toLowerCase());
+            if (hit.isNotEmpty) return hit.first.value;
+          }
+          return '';
+        }
+
+        final cname = pick(const ['CTNAME', 'CUSTOMERNAME', 'CONSUMERNAME', 'NAME', 'CTNM']);
+        final addr = pick(const ['ADDRESS', 'CUSTOMERADD', 'CTADDRESS', 'SERVICEADDRESS', 'ADDR', 'CTADD']);
+        final billDate = pick(const ['BLDT', 'CTPRESENTDT', 'BILLDATE', 'BILLDT']);
+        final loadKw = double.tryParse(pick(const ['CTLOAD', 'CONLOAD', 'CONTRACTLOAD', 'SANCTIONLOAD', 'CTSANCLOAD']).replaceAll(RegExp(r'[^0-9.]'), ''));
+        final phaseText = pick(const ['CTMTRPHASE', 'PHASE', 'PHASETYPE', 'CTPHASE', 'NOOFPHASE']);
+        final phaseNum = int.tryParse(RegExp(r'\d').firstMatch(phaseText)?.group(0) ?? '') ?? 0;
         final phase = phaseNum == 3 ? 'three_phase' : (phaseNum == 1 ? 'single_phase' : '');
 
         if (dlUnits > 0 || dlBill > 0 || cname.isNotEmpty) {
@@ -908,7 +919,7 @@ class BackendService {
             contractedLoadKw: (loadKw != null && loadKw > 0) ? loadKw : null,
             phaseType: phase,
             billDate: billDate,
-            raw: _scalarMap(dlData),
+            raw: flat,
             ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
             history: history,
             verificationStep: 'none',
@@ -4141,14 +4152,29 @@ class BackendService {
 }
 
 /// Keeps the plain values of a portal payload (text, numbers, yes/no), keyed by the portal's field name.
-Map<String, String> _scalarMap(Map<String, dynamic>? m) {
+/// Every non-empty scalar in a JSON tree, keyed by its own name. Nested maps and
+/// lists are searched too; the first occurrence of a key wins.
+Map<String, String> _flatScalars(dynamic node, [int depth = 0]) {
   final out = <String, String>{};
-  if (m == null) return out;
-  m.forEach((k, v) {
-    if (v is String || v is num || v is bool) {
-      final text = v.toString().trim();
-      if (text.isNotEmpty && text.toLowerCase() != 'null') out[k] = text;
+  void walk(dynamic n, int d) {
+    if (d > 6) return;
+    if (n is Map) {
+      n.forEach((k, v) {
+        if (v is String || v is num || v is bool) {
+          final text = v.toString().trim();
+          if (text.isNotEmpty && text.toLowerCase() != 'null') out.putIfAbsent(k.toString(), () => text);
+        } else {
+          walk(v, d + 1);
+        }
+      });
+    } else if (n is List) {
+      for (final item in n.take(50)) {
+        walk(item, d + 1);
+      }
     }
-  });
+  }
+
+  walk(node, depth);
   return out;
 }
+

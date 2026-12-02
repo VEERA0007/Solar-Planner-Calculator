@@ -16,11 +16,15 @@ class AppPermissions {
   static bool get _isMobile =>
       !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
+  // Android 13+ reads photos and videos separately; iOS covers both under the photo library.
+  static List<Permission> get _mediaHandlers =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? [Permission.photos, Permission.videos] : [Permission.photos];
+
   static List<AppPerm> get list => [
         AppPerm('Location', 'Local sun hours, tariffs and the right grid for your place.',
             [Permission.locationWhenInUse], isLocation: true),
         AppPerm('Camera', 'Photograph the roof and meter for the site survey.', [Permission.camera]),
-        AppPerm('Photos & storage', 'Save and attach reports, bills and roof photos.', [Permission.photos]),
+        AppPerm('Photos & videos', 'Attach site photos and videos for the 3D design and save exported drawings.', _mediaHandlers),
         AppPerm('Notifications', 'Alerts when inverter or plant data changes.', [Permission.notification]),
       ];
 

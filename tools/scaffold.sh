@@ -107,9 +107,12 @@ if add:
 
 # permission_handler on iOS only works for permissions compiled in with these macros.
 pod = 'ios/Podfile'
-ps = open(pod, encoding='utf-8').read()
+import os
+ps = open(pod, encoding='utf-8').read() if os.path.exists(pod) else ''
 hook = 'flutter_additional_ios_build_settings(target)'
-if 'PERMISSION_CAMERA=1' not in ps and hook in ps:
+if not os.path.exists(pod):
+    print('ios: no Podfile yet, permission macros not applied')
+elif 'PERMISSION_CAMERA=1' not in ps and hook in ps:
     block = (hook + "\n"
         "      target.build_configurations.each do |config|\n"
         "        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [\n"

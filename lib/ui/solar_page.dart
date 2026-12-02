@@ -9,6 +9,7 @@ import '../core/store.dart';
 import '../core/sun.dart';
 import 'roof_map.dart';
 import 'solar_analysis_engine.dart';
+import 'site_photo_page.dart';
 import 'solar_analysis_painters.dart';
 import 'theme.dart';
 
@@ -1340,6 +1341,23 @@ class _SolarPageState extends State<SolarPage> {
   }) {
     final perimeterM = 2 * (_roofLenM + _roofWidM);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Panel(
+        child: Row(children: [
+          Expanded(
+            child: Text('Have a site photo? Trace the roof from it and lay out the panels.',
+                style: TextStyle(color: C.mute, fontSize: 13, height: 1.3)),
+          ),
+          const SizedBox(width: 10),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => SitePhotoPage(lat: _siteLat, obstacles: List<RoofObstacle>.from(_obstacles)),
+            )),
+            icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+            label: const Text('Site photo'),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
       Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [

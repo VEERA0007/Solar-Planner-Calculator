@@ -51,8 +51,8 @@ void main() {
       PanelSlot(cx: 0, cy: 3, widthM: 1.1, lengthM: 2.3),
     ];
     final rows = [
-      const StructureRow(cy: 0, panels: [panels[0], panels[1]]),
-      const StructureRow(cy: 3, panels: [panels[2]]),
+      StructureRow(cy: 0, panels: [panels[0], panels[1]]),
+      StructureRow(cy: 3, panels: [panels[2]]),
     ];
     final text = layoutToDxf(roof, panels, rows);
     expect(RegExp(r'3DFACE\n8\nPANELS').allMatches(text).length, 3);

@@ -1,5 +1,6 @@
 import 'package:calculator/core/dxf_writer.dart';
 import 'package:calculator/core/site_model.dart';
+import 'package:calculator/core/structure_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -37,5 +38,24 @@ void main() {
     ));
     final top = RegExp(r'3DFACE\n8\nROOF_TOP').allMatches(text).length;
     expect(top, 4);
+  });
+
+  test('layout DXF writes one panel face per panel and one rail per row', () {
+    final roof = const RoofSolid(
+      footprint: [Vec2(-10, -10), Vec2(10, -10), Vec2(10, 10), Vec2(-10, 10)],
+      heightM: 6,
+    );
+    const panels = [
+      PanelSlot(cx: 0, cy: 0, widthM: 1.1, lengthM: 2.3),
+      PanelSlot(cx: 2.3, cy: 0, widthM: 1.1, lengthM: 2.3),
+      PanelSlot(cx: 0, cy: 3, widthM: 1.1, lengthM: 2.3),
+    ];
+    final rows = [
+      const StructureRow(cy: 0, panels: [panels[0], panels[1]]),
+      const StructureRow(cy: 3, panels: [panels[2]]),
+    ];
+    final text = layoutToDxf(roof, panels, rows);
+    expect(RegExp(r'3DFACE\n8\nPANELS').allMatches(text).length, 3);
+    expect(RegExp(r'LINE\n8\nRAILS').allMatches(text).length, 2);
   });
 }

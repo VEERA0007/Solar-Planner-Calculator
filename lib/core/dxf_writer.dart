@@ -1,4 +1,5 @@
 import 'site_model.dart';
+import 'structure_layout.dart';
 
 /// Writes an ASCII DXF (AutoCAD R12 layout) with 3D faces and lines on named layers.
 /// Units are metres. AutoCAD, and most CAD tools, open this format directly.
@@ -75,5 +76,41 @@ String roofToDxf(RoofSolid roof) {
     w.face(wall, layer: 'ROOF_WALL');
   }
   w.outline(roof.footprint, z: 0, layer: 'SITE');
+  return w.build();
+}
+
+/// Roof, panels and rails as one DXF. Panels are flat rectangles on layer PANELS, lifted
+/// [panelZ] metres above the roof top; each row's rail line is on layer RAILS.
+String layoutToDxf(RoofSolid roof, List<PanelSlot> panelsByRow, List<StructureRow> rows, {double panelZ = 0.3}) {
+  final w = DxfWriter();
+  final top = roof.topFace;
+  for (final t in triangulate(roof.footprint)) {
+    w.face([top[t[0]], top[t[1]], top[t[2]]], layer: 'ROOF_TOP');
+  }
+  for (final wall in roof.walls) {
+    w.face(wall, layer: 'ROOF_WALL');
+  }
+  w.outline(roof.footprint, z: 0, layer: 'SITE');
+  final z = roof.heightM + panelZ;
+  for (final p in panelsByRow) {
+    final hl = p.lengthM / 2;
+    final hw = p.widthM / 2;
+    w.face([
+      Vec3(p.cx - hl, p.cy - hw, z),
+      Vec3(p.cx + hl, p.cy - hw, z),
+      Vec3(p.cx + hl, p.cy + hw, z),
+      Vec3(p.cx - hl, p.cy + hw, z),
+    ], layer: 'PANELS');
+  }
+  for (final row in rows) {
+    if (row.panels.isEmpty) continue;
+    final first = row.panels.first;
+    final last = row.panels.last;
+    w.line(
+      Vec3(first.cx - first.lengthM / 2, row.cy, z - panelZ / 2),
+      Vec3(last.cx + last.lengthM / 2, row.cy, z - panelZ / 2),
+      layer: 'RAILS',
+    );
+  }
   return w.build();
 }

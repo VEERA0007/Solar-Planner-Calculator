@@ -35,7 +35,7 @@ void main() {
       footprint: [Vec2(0, 0), Vec2(10, 0), Vec2(10, 5), Vec2(5, 5), Vec2(5, 10), Vec2(0, 10)],
       heightM: 4,
     ));
-    final top = RegExp(r'ROOF_TOP').allMatches(text).length;
+    final top = RegExp(r'3DFACE\n8\nROOF_TOP').allMatches(text).length;
     expect(top, 4);
   });
 }

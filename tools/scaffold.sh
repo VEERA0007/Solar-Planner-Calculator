@@ -69,6 +69,26 @@ elif os.path.exists(groovy):
     open(groovy, 'w', encoding='utf-8').write(s)
 else:
     raise SystemExit('No android/app/build.gradle(.kts) found')
+
+# Lint's vital check crashes on the image_picker plugin's Java (a lint tool bug); skip that one task.
+LINT_OFF_KTS = '''
+
+allprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+'''
+LINT_OFF_GROOVY = """
+
+allprojects {
+    tasks.matching { it.name.startsWith('lintVital') }.configureEach { enabled = false }
+}
+"""
+if os.path.exists('android/build.gradle.kts'):
+    with open('android/build.gradle.kts', 'a', encoding='utf-8') as f:
+        f.write(LINT_OFF_KTS)
+elif os.path.exists('android/build.gradle'):
+    with open('android/build.gradle', 'a', encoding='utf-8') as f:
+        f.write(LINT_OFF_GROOVY)
 print('android patched')
 PY
 fi

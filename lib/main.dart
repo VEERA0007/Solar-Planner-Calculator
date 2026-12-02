@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/i18n.dart';
-import 'core/geo.dart';
 import 'core/store.dart';
 import 'core/update.dart';
 import 'ui/appliance_page.dart';
 import 'ui/estimator_page.dart';
 import 'ui/home_page.dart';
+import 'ui/permission_gate.dart';
 import 'ui/sun_scene.dart';
 import 'ui/update_dialog.dart';
 import 'ui/service_page.dart';
@@ -37,10 +37,8 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     state.load().then((_) async {
-      await askLocationOnceAtStart(); // single permission prompt at launch, before the first GPS read
       _autoUpdateCheck();
       await state.sync();
-      if (state.site.auto) state.locate(); // refreshes place, state and sun data from GPS when allowed
     });
     // day/night auto mode re-evaluates every minute
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -96,7 +94,13 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
               child: child!,
             );
           },
-          home: Shell(state: state),
+          // Welcome screen opens only after every permission is granted (see PermissionGate).
+          home: PermissionGate(
+            onAllowed: () {
+              if (state.site.auto) state.locate(); // place, state and sun data from GPS once location is allowed
+            },
+            child: Shell(state: state),
+          ),
         );
       },
     );

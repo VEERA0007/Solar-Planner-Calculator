@@ -20,6 +20,11 @@ extra = '''
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
@@ -89,8 +94,33 @@ if [[ "$PLATFORMS" == *ios* ]]; then
 python3 - <<'PY'
 p = 'ios/Runner/Info.plist'
 s = open(p, encoding='utf-8').read()
-if 'NSLocationWhenInUseUsageDescription' not in s:
-    s = s.replace('</dict>\n</plist>', '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>Your location is used to show local sunlight, tariffs and the right grid.</string>\n</dict>\n</plist>')
+keys = {
+    'NSLocationWhenInUseUsageDescription': 'Your location is used to show local sunlight, tariffs and the right grid.',
+    'NSCameraUsageDescription': 'The camera is used to photograph the roof and meter for the site survey.',
+    'NSPhotoLibraryUsageDescription': 'Photos are used to attach roof pictures, bills and reports.',
+    'NSPhotoLibraryAddUsageDescription': 'Reports and photos are saved to your photo library.',
+}
+add = ''.join('\t<key>%s</key>\n\t<string>%s</string>\n' % (k, v) for k, v in keys.items() if k not in s)
+if add:
+    s = s.replace('</dict>\n</plist>', add + '</dict>\n</plist>')
     open(p, 'w', encoding='utf-8').write(s)
+
+# permission_handler on iOS only works for permissions compiled in with these macros.
+pod = 'ios/Podfile'
+ps = open(pod, encoding='utf-8').read()
+hook = 'flutter_additional_ios_build_settings(target)'
+if 'PERMISSION_CAMERA=1' not in ps and hook in ps:
+    block = (hook + "\n"
+        "      target.build_configurations.each do |config|\n"
+        "        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [\n"
+        "          '$(inherited)',\n"
+        "          'PERMISSION_CAMERA=1',\n"
+        "          'PERMISSION_PHOTOS=1',\n"
+        "          'PERMISSION_LOCATION=1',\n"
+        "          'PERMISSION_NOTIFICATIONS=1',\n"
+        "        ]\n"
+        "      end")
+    ps = ps.replace(hook, block, 1)
+    open(pod, 'w', encoding='utf-8').write(ps)
 PY
 fi

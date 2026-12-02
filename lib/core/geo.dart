@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Open Location Code ("plus code") encoder.
 const _alphabet = '23456789CFGHJMPQRVWX';
@@ -46,20 +45,6 @@ class Place {
     final loc = parts.isEmpty ? region : parts.join(', ');
     return loc.isEmpty ? plusCodeShort(lat, lng) : '${plusCodeShort(lat, lng)}, $loc';
   }
-}
-
-/// Asks for location once per install, when the app starts. Later starts only read the
-/// permission state, so the system prompt never comes back on its own.
-Future<void> askLocationOnceAtStart() async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('locationAskedV1') ?? false) return;
-    await prefs.setBool('locationAskedV1', true);
-    if (!await Geolocator.isLocationServiceEnabled()) return;
-    if (await Geolocator.checkPermission() == LocationPermission.denied) {
-      await Geolocator.requestPermission();
-    }
-  } catch (_) {}
 }
 
 /// [ask] is true only when the user taps "Use my location", so the prompt appears on that tap.

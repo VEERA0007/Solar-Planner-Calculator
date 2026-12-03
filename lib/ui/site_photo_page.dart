@@ -4,11 +4,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/dxf_writer.dart';
 import '../core/site_model.dart';
 import '../core/structure_layout.dart';
+import 'pdf_site_drawing.dart';
 import 'solar_analysis_engine.dart';
 import 'theme.dart';
 
@@ -172,6 +174,21 @@ class _SitePhotoPageState extends State<SitePhotoPage> {
     );
   }
 
+  Future<void> _exportPdf() async {
+    final layout = _layout;
+    final roof = _roof;
+    if (layout == null || roof == null) return;
+    final bytes = await buildSiteDrawingPdf(
+      roofCentred: _roofCentred,
+      layout: layout,
+      areaM2: roof.areaM2,
+      kWp: layout.kWp(_wattPerPanel),
+      tiltDeg: _tiltDeg,
+      roofHeightM: _roofHeightM,
+    );
+    await Printing.sharePdf(bytes: bytes, filename: 'site_layout.pdf');
+  }
+
   void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   void _undo() {
@@ -290,6 +307,7 @@ class _SitePhotoPageState extends State<SitePhotoPage> {
       const SizedBox(height: 12),
       Wrap(spacing: 10, runSpacing: 10, children: [
         FilledButton.icon(onPressed: _exportDxf, icon: const Icon(Icons.ios_share), label: const Text('Export DXF for AutoCAD')),
+        OutlinedButton.icon(onPressed: _exportPdf, icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Export PDF drawing')),
         OutlinedButton.icon(
           onPressed: () => setState(() {
             _step = _Step.corners;

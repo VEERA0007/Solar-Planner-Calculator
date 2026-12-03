@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:share_plus/share_plus.dart';
@@ -31,6 +32,82 @@ class _RoofMapPageState extends State<RoofMapPage> {
   int orient = 0;
   bool closed = false;
   bool settings = false;
+  List<List<LatLng>> _buildings = const [];
+  bool _loadingBuildings = false;
+  String? _buildingsMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBuildings();
+  }
+
+  /// OpenStreetMap building outlines around the site, so the roof shape shows on the imagery.
+  Future<void> _loadBuildings() async {
+    final s = widget.state;
+    setState(() {
+      _loadingBuildings = true;
+      _buildingsMsg = null;
+    });
+    try {
+      final query = '[out:json][timeout:15];way["building"](around:160,${s.site.lat.toStringAsFixed(6)},${s.site.lon.toStringAsFixed(6)});out geom tags;';
+      final resp = await http.post(Uri.parse('https://overpass-api.de/api/interpreter'), body: {'data': query}).timeout(const Duration(seconds: 18));
+      if (!mounted) return;
+      if (resp.statusCode != 200) {
+        setState(() {
+          _loadingBuildings = false;
+          _buildingsMsg = 'Building outlines unavailable (HTTP ${resp.statusCode}). Trace the roof by hand.';
+        });
+        return;
+      }
+      final data = jsonDecode(resp.body);
+      final elems = (data is Map && data['elements'] is List) ? data['elements'] as List : const [];
+      final found = <List<LatLng>>[];
+      for (final el in elems) {
+        if (el is! Map || el['geometry'] is! List) continue;
+        final ring = <LatLng>[];
+        for (final g in el['geometry'] as List) {
+          if (g is Map && g['lat'] is num && g['lon'] is num) {
+            ring.add(LatLng((g['lat'] as num).toDouble(), (g['lon'] as num).toDouble()));
+          }
+        }
+        if (ring.length >= 4) found.add(ring);
+      }
+      setState(() {
+        _buildings = found;
+        _loadingBuildings = false;
+        _buildingsMsg = found.isEmpty ? 'No building outlines in OpenStreetMap here. Trace the roof by hand.' : null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingBuildings = false;
+        _buildingsMsg = 'Could not load building outlines. Check the connection, or trace the roof by hand.';
+      });
+    }
+  }
+
+  /// Ray-casting test in latitude/longitude; good enough at roof scale.
+  bool _inside(LatLng p, List<LatLng> ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      final a = ring[i];
+      final b = ring[j];
+      if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+          p.longitude < (b.longitude - a.longitude) * (p.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /// Tapping inside a building outline, with no corners placed yet, traces that building.
+  List<LatLng>? _buildingAt(LatLng p) {
+    for (final b in _buildings) {
+      if (_inside(p, b)) return b;
+    }
+    return null;
+  }
 
   double _n(TextEditingController c, double d) => double.tryParse(c.text.trim()) ?? d;
 
@@ -89,6 +166,17 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 maxZoom: 21,
                 onTap: (_, p) {
                   if (closed) return;
+                  if (points.isEmpty) {
+                    final b = _buildingAt(p);
+                    if (b != null) {
+                      setState(() {
+                        points
+                          ..clear()
+                          ..addAll(b.length > 1 && b.first == b.last ? b.sublist(0, b.length - 1) : b);
+                      });
+                      return;
+                    }
+                  }
                   setState(() => points.add(p));
                 },
               ),
@@ -99,6 +187,11 @@ class _RoofMapPageState extends State<RoofMapPage> {
                   maxNativeZoom: 19,
                   maxZoom: 21,
                 ),
+                if (_buildings.isNotEmpty)
+                  PolygonLayer(polygons: [
+                    for (final b in _buildings)
+                      Polygon(points: b, color: const Color(0x33FFD60A), borderColor: const Color(0xFFFFD60A), borderStrokeWidth: 1.5, isFilled: true),
+                  ]),
                 if (points.length >= 2) PolygonLayer(polygons: [Polygon(points: points, color: C.orange.withValues(alpha: closed ? .25 : .1), borderColor: C.orange, borderStrokeWidth: 3, isFilled: true)]),
                 if (layout != null && proj != null)
                   PolygonLayer(polygons: [
@@ -109,7 +202,10 @@ class _RoofMapPageState extends State<RoofMapPage> {
                   for (var i = 0; i < points.length; i++)
                     Marker(point: points[i], width: 26, height: 26, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: C.green, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)))),
                 ]),
-                const RichAttributionWidget(attributions: [TextSourceAttribution('Imagery: Esri, Maxar, Earthstar Geographics')]),
+                const RichAttributionWidget(attributions: [
+                  TextSourceAttribution('Imagery: Esri, Maxar, Earthstar Geographics'),
+                  TextSourceAttribution('Buildings: OpenStreetMap contributors'),
+                ]),
               ],
             ),
             Positioned(
@@ -119,7 +215,21 @@ class _RoofMapPageState extends State<RoofMapPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(color: Colors.black.withValues(alpha: .65), borderRadius: BorderRadius.circular(14)),
-                child: Text(closed ? 'Roof closed. Adjust spacing below, then apply.' : (points.isEmpty ? 'Tap each corner of the roof to trace the building.' : '${points.length} corner${points.length == 1 ? '' : 's'} placed. ${points.length < 3 ? 'Need at least 3.' : 'Tap more corners or Close shape.'}'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                child: Text(closed ? 'Roof closed. Adjust spacing below, then apply.' : (points.isEmpty ? 'Tap a building outline to trace it, or tap each roof corner.' : '${points.length} corner${points.length == 1 ? '' : 's'} placed. ${points.length < 3 ? 'Need at least 3.' : 'Tap more corners or Close shape.'}'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+              ),
+            ),
+            Positioned(
+              left: 10,
+              bottom: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  _loadingBuildings
+                      ? 'Loading building outlines…'
+                      : (_buildingsMsg ?? '${_buildings.length} building outline${_buildings.length == 1 ? '' : 's'} nearby'),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
               ),
             ),
           ]),

@@ -60,6 +60,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
   final uscCtrl = TextEditingController();
   final captchaCtrl = TextEditingController();
   final uscMobileCtrl = TextEditingController();
+  String mobileForUsc = ''; // the USC the typed mobile number belongs to
   final uscPasteCtrl = TextEditingController();
   final tariffOverride = TextEditingController();
   final roof = TextEditingController();
@@ -314,6 +315,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
       return;
     }
     final cleanMobile = uscMobileCtrl.text.replaceAll(RegExp(r'\D'), '');
+    mobileForUsc = clean;
     setState(() {
       fetchingUsc = true;
       uscErr = false;
@@ -399,6 +401,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
         consumerName: res.consumerName,
         avgMonthlyUnits: res.avgMonthlyUnits,
         savedAt: DateTime.now().millisecondsSinceEpoch,
+        mobile: cleanMobile.length == 10 ? cleanMobile : '',
       ));
     } else {
       setState(() {
@@ -1142,6 +1145,12 @@ class _EstimatorPageState extends State<EstimatorPage> {
                   Expanded(
                     child: TextField(
                       controller: uscCtrl,
+                      onChanged: (_) {
+                        // a mobile number belongs to one USC: do not carry it over to another
+                        if (uscMobileCtrl.text.isNotEmpty && normalizeUsc(uscCtrl.text) != mobileForUsc) {
+                          setState(() { uscMobileCtrl.clear(); uscNeedsMobile = false; });
+                        }
+                      },
                       onSubmitted: (_) => _fetchUsc(),
                       decoration: const InputDecoration(labelText: 'USC / Service Number', hintText: 'e.g. 102938475', isDense: true),
                     ),
@@ -1874,7 +1883,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
                   ]),
                   const SizedBox(height: 3),
                   Text(
-                    '${h.consumerName.isNotEmpty ? '${h.consumerName} · ' : ''}Avg ${h.avgMonthlyUnits.round()} kWh/mo',
+                    '${h.consumerName.isNotEmpty ? '${h.consumerName} · ' : ''}Avg ${h.avgMonthlyUnits.round()} kWh/mo${h.mobile.length == 10 ? ' · Mobile ${h.mobile.substring(0, 2)}xxxxxx${h.mobile.substring(8)}' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: C.mute, fontSize: 11.5),
@@ -1891,6 +1900,10 @@ class _EstimatorPageState extends State<EstimatorPage> {
                           setState(() {
                             mode = 'usc';
                             uscCtrl.text = h.usc;
+                            uscMobileCtrl.text = h.mobile;
+                            mobileForUsc = normalizeUsc(h.usc);
+                            uscNeedsMobile = false;
+                            uscCaptcha = null;
                           });
                           _fetchUsc();
                         },
@@ -1910,6 +1923,9 @@ class _EstimatorPageState extends State<EstimatorPage> {
                         onPressed: () {
                           setState(() {
                             uscCtrl.text = h.usc;
+                            uscMobileCtrl.text = h.mobile;
+                            mobileForUsc = normalizeUsc(h.usc);
+                            phone.text = h.mobile;
                             syncedUscNo = h.usc;
                             syncedUscDiscom = h.discomName;
                             if (h.avgMonthlyUnits > 0) {

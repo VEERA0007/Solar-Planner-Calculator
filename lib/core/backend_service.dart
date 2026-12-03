@@ -124,6 +124,7 @@ class UscHistoryItem {
   final String consumerName;
   final double avgMonthlyUnits;
   final int savedAt;
+  final String mobile;
 
   const UscHistoryItem({
     required this.usc,
@@ -132,9 +133,11 @@ class UscHistoryItem {
     required this.consumerName,
     required this.avgMonthlyUnits,
     required this.savedAt,
+    this.mobile = '',
   });
 
   Map<String, dynamic> toJson() => {
+        'mobile': mobile,
         'usc': usc,
         'stateId': stateId,
         'discomName': discomName,
@@ -150,6 +153,7 @@ class UscHistoryItem {
         consumerName: (j['consumerName'] as String?) ?? '',
         avgMonthlyUnits: (j['avgMonthlyUnits'] as num?)?.toDouble() ?? 0,
         savedAt: (j['savedAt'] as num?)?.toInt() ?? 0,
+        mobile: (j['mobile'] as String?) ?? '',
       );
 }
 

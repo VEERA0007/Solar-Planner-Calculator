@@ -14,6 +14,20 @@ import 'pdf_site_drawing.dart';
 import 'solar_analysis_engine.dart';
 import 'theme.dart';
 
+/// Returned to the Solar Analysis tab when the user accepts the photo roof.
+class PhotoRoofResult {
+  final double areaM2;
+  final double lengthM; // east-west extent
+  final double widthM; // north-south extent
+  final List<Vec2> footprintCentred;
+  const PhotoRoofResult({
+    required this.areaM2,
+    required this.lengthM,
+    required this.widthM,
+    required this.footprintCentred,
+  });
+}
+
 /// Site photo to roof model: pick a photo, mark one known length, tap the roof corners,
 /// then lay out panels on a structure and export the drawing for AutoCAD.
 class SitePhotoPage extends StatefulWidget {
@@ -162,6 +176,24 @@ class _SitePhotoPageState extends State<SitePhotoPage> {
     setState(() => _layout = _buildLayout(_roofCentred));
   }
 
+  void _useRoof() {
+    final roof = _roof;
+    if (roof == null || _roofCentred.isEmpty) return;
+    var minX = double.infinity, maxX = -double.infinity, minY = double.infinity, maxY = -double.infinity;
+    for (final v in _roofCentred) {
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+    Navigator.of(context).pop(PhotoRoofResult(
+      areaM2: roof.areaM2,
+      lengthM: maxX - minX,
+      widthM: maxY - minY,
+      footprintCentred: _roofCentred,
+    ));
+  }
+
   Future<void> _exportDxf() async {
     final layout = _layout;
     if (layout == null) return;
@@ -306,6 +338,7 @@ class _SitePhotoPageState extends State<SitePhotoPage> {
       _sliderRow('Roof height', '${_roofHeightM.toStringAsFixed(1)} m', _roofHeightM, 2, 20, (v) => setState(() => _roofHeightM = v)),
       const SizedBox(height: 12),
       Wrap(spacing: 10, runSpacing: 10, children: [
+        FilledButton.icon(onPressed: _useRoof, icon: const Icon(Icons.check_circle_outline), label: const Text('Use this roof in analysis')),
         FilledButton.icon(onPressed: _exportDxf, icon: const Icon(Icons.ios_share), label: const Text('Export DXF for AutoCAD')),
         OutlinedButton.icon(onPressed: _exportPdf, icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Export PDF drawing')),
         OutlinedButton.icon(

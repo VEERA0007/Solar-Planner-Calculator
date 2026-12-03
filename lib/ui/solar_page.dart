@@ -111,6 +111,7 @@ class _SolarPageState extends State<SolarPage> {
   bool _buildingVerified = false;
   bool _obstaclesVerified = false;
   bool _footprintLocked = false;
+  PhotoRoofResult? _photoRoof; // roof measured from a site photo, if the user used that route
 
   // Obstacles, PV Zones & Inspection Report State
   final List<RoofObstacle> _obstacles = [];
@@ -292,6 +293,20 @@ class _SolarPageState extends State<SolarPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Applied coordinates ${lat.toStringAsFixed(4)}°, ${lon.toStringAsFixed(4)}°')),
     );
+  }
+
+  Future<void> _openSitePhoto() async {
+    final res = await Navigator.of(context).push<PhotoRoofResult>(
+      MaterialPageRoute(builder: (_) => SitePhotoPage(lat: _siteLat, obstacles: List<RoofObstacle>.from(_obstacles))),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      _photoRoof = res;
+      _mapVerified = true;
+      _footprintLocked = true;
+      _roofLenM = res.lengthM.clamp(4.0, 32.0).toDouble();
+      _roofWidM = res.widthM.clamp(4.0, 26.0).toDouble();
+    });
   }
 
   Future<void> _openRoofMap() async {
@@ -1349,9 +1364,7 @@ class _SolarPageState extends State<SolarPage> {
           ),
           const SizedBox(width: 10),
           FilledButton.icon(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => SitePhotoPage(lat: _siteLat, obstacles: List<RoofObstacle>.from(_obstacles)),
-            )),
+            onPressed: _openSitePhoto,
             icon: const Icon(Icons.add_a_photo_outlined, size: 18),
             label: const Text('Site photo'),
           ),

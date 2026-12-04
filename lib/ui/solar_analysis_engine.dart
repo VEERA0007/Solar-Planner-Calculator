@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/calc.dart';
+import '../core/overpass.dart';
 import '../core/sun.dart';
 import '../core/store_consts.dart';
 
@@ -777,8 +778,7 @@ class SolarAnalysisEngine {
   }) async {
     try {
       final query = '[out:json][timeout:12];way["building"](around:${radiusM.round()},${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)});out center tags;';
-      final uri = Uri.parse('https://overpass-api.de/api/interpreter');
-      final resp = await http.post(uri, body: {'data': query}).timeout(const Duration(seconds: 12));
+      final resp = await overpassQuery(query);
       if (resp.statusCode != 200) {
         return (buildings: <RoofObstacle>[], message: 'OSM Overpass returned HTTP ${resp.statusCode}. Add obstacles manually.');
       }

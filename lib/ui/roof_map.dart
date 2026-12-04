@@ -303,7 +303,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                   for (var i = 0; i < points.length; i++)
                     Marker(point: points[i], width: 26, height: 26, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: C.green, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)))),
                 ]),
-                const RichAttributionWidget(attributions: [
+                RichAttributionWidget(attributions: [
                   TextSourceAttribution(_src.kind == MapSourceKind.mapbox ? 'Imagery: © Mapbox, © Maxar' : 'Imagery: Esri, Maxar, Earthstar Geographics'),
                   TextSourceAttribution('Buildings: OpenStreetMap contributors'),
                 ]),

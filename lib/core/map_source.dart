@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -63,31 +63,53 @@ const _ua = {'User-Agent': 'SolarPlannerCalculator/1.0 (+https://github.com/VEER
   return (x: x.clamp(0, n.toInt() - 1), y: y.clamp(0, n.toInt() - 1));
 }
 
-/// Esri answers with a grey "Map data not yet available" picture, not an error, where it has no
-/// close-up imagery. A tile from the far north at the same zoom is certainly that picture, so a
-/// site tile identical to it means the zoom level has no real imagery there.
-///
-/// Returns the deepest zoom (20 down to 16) with real imagery at the point, or 17 when it can't
-/// tell. The map then enlarges that level instead of showing grey tiles.
+/// True when the tile is Esri's grey "Map data not yet available" picture: nearly every pixel is a
+/// flat light grey or white, which real imagery of buildings, roads or fields never is.
+Future<bool> isPlaceholderTile(Uint8List bytes) async {
+  try {
+    const side = 64;
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: side, targetHeight: side);
+    final frame = await codec.getNextFrame();
+    final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    frame.image.dispose();
+    if (data == null) return false;
+    var neutral = 0;
+    for (var i = 0; i < side * side; i++) {
+      final r = data.getUint8(i * 4);
+      final g = data.getUint8(i * 4 + 1);
+      final b = data.getUint8(i * 4 + 2);
+      final hi = math.max(r, math.max(g, b));
+      final lo = math.min(r, math.min(g, b));
+      if (hi - lo <= 8 && lo >= 170) neutral++;
+    }
+    return neutral / (side * side) > 0.9;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Esri answers with a grey placeholder picture, not an error, where it has no close-up imagery.
+/// This fetches the tile at the point for each zoom from 20 down to 13 and returns the deepest
+/// zoom whose tile is a real picture, so the map enlarges that level instead of showing grey tiles.
+/// Returns 14 when no level can be checked.
 Future<int> bestNativeZoom(MapSourceKind kind, double lat, double lon) async {
   final base = _tileBase[kind == MapSourceKind.auto ? MapSourceKind.esri : kind]!;
+  const levels = [20, 19, 18, 17, 16, 15, 14, 13];
 
-  Future<Uint8List?> fetch(int z, int x, int y) async {
+  Future<bool> hasRealImagery(int z) async {
+    final t = tileXY(lat, lon, z);
     try {
-      final r = await http.get(Uri.parse('$base/$z/$y/$x'), headers: _ua).timeout(const Duration(seconds: 6));
-      return r.statusCode == 200 ? r.bodyBytes : null;
+      final r = await http.get(Uri.parse('$base/$z/${t.y}/${t.x}'), headers: _ua).timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200 || r.bodyBytes.isEmpty) return false;
+      return !await isPlaceholderTile(r.bodyBytes);
     } catch (_) {
-      return null;
+      return false;
     }
   }
 
-  for (final z in const [20, 19, 18, 17, 16]) {
-    final t = tileXY(lat, lon, z);
-    final site = await fetch(z, t.x, t.y);
-    if (site == null) continue;
-    final placeholder = await fetch(z, 0, 0);
-    if (placeholder == null) return 17;
-    if (!listEquals(site, placeholder)) return z;
+  final real = await Future.wait(levels.map(hasRealImagery));
+  for (var i = 0; i < levels.length; i++) {
+    if (real[i]) return levels[i];
   }
-  return 17;
+  return 14;
 }

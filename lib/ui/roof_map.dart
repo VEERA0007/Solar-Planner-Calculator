@@ -37,10 +37,11 @@ class _RoofMapPageState extends State<RoofMapPage> {
   bool _loadingBuildings = false;
   String? _buildingsMsg;
 
-  MapSourceConfig _src = const MapSourceConfig();
-  int _esriZoom = 17; // deepest Esri zoom with real imagery at the site
+  MapSourceConfig _cfg = const MapSourceConfig();
+  MapSourceKind _active = MapSourceKind.esri; // the source actually drawn (auto resolves to one)
+  final Map<MapSourceKind, int> _nativeZoom = {MapSourceKind.esri: 17, MapSourceKind.clarity: 17};
   bool _probing = true;
-  bool _tileFailed = false;
+  bool _enlarged = false; // true when the view is closer than the real imagery goes
   final MapController _mapCtrl = MapController();
 
   @override
@@ -50,100 +51,113 @@ class _RoofMapPageState extends State<RoofMapPage> {
     _loadSource();
   }
 
+  MapSourceKind _resolve(MapSourceKind kind) {
+    if (kind != MapSourceKind.auto) return kind;
+    final esri = _nativeZoom[MapSourceKind.esri] ?? 17;
+    final clarity = _nativeZoom[MapSourceKind.clarity] ?? 17;
+    return clarity > esri ? MapSourceKind.clarity : MapSourceKind.esri;
+  }
+
+  /// Loads the saved choice, then checks how deep real imagery goes at the site for each source.
   Future<void> _loadSource() async {
     final cfg = await MapSourceConfig.load();
     if (!mounted) return;
     setState(() {
-      _src = cfg;
-      _tileFailed = false;
+      _cfg = cfg;
+      _active = _resolve(cfg.kind);
+      _probing = true;
     });
     final s = widget.state;
-    final z = await esriBestNativeZoom(s.site.lat, s.site.lon);
+    final zooms = await Future.wait([
+      bestNativeZoom(MapSourceKind.esri, s.site.lat, s.site.lon),
+      bestNativeZoom(MapSourceKind.clarity, s.site.lat, s.site.lon),
+    ]);
     if (!mounted) return;
     setState(() {
-      _esriZoom = z;
+      _nativeZoom[MapSourceKind.esri] = zooms[0];
+      _nativeZoom[MapSourceKind.clarity] = zooms[1];
+      _active = _resolve(_cfg.kind);
       _probing = false;
     });
   }
 
-  Future<void> _pickSource() async {
-    final token = TextEditingController(text: _src.mapboxToken);
-    var kind = _src.kind;
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: C.card,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Map imagery', style: TextStyle(color: C.text, fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            RadioListTile<MapSourceKind>(
-              value: MapSourceKind.esri,
-              groupValue: kind,
-              onChanged: (v) => setSheet(() => kind = v!),
-              title: const Text('Esri satellite (no account)'),
-              subtitle: const Text('Free. Close-up detail depends on the town; the map stops sharpening where Esri has no newer images.'),
-              contentPadding: EdgeInsets.zero,
-            ),
-            RadioListTile<MapSourceKind>(
-              value: MapSourceKind.mapbox,
-              groupValue: kind,
-              onChanged: (v) => setSheet(() => kind = v!),
-              title: const Text('Mapbox satellite (needs a token)'),
-              subtitle: const Text('Sharper close-up roofs, zoom up to 22. Free token from mapbox.com; the free plan has a monthly request limit.'),
-              contentPadding: EdgeInsets.zero,
-            ),
-            if (kind == MapSourceKind.mapbox) ...[
-              const SizedBox(height: 6),
-              TextField(
-                controller: token,
-                decoration: const InputDecoration(labelText: 'Mapbox public token (starts with pk.)', border: OutlineInputBorder()),
-                autocorrect: false,
-              ),
-            ],
-            const SizedBox(height: 14),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: (kind == MapSourceKind.mapbox && token.text.trim().isEmpty) ? null : () => Navigator.pop(ctx, true),
-                child: const Text('Use this map'),
-              ),
-            ]),
-          ]),
-        ),
-      ),
-    );
-    final newToken = token.text;
-    token.dispose();
-    if (saved != true || !mounted) return;
-    await MapSourceConfig(kind: kind, mapboxToken: newToken).save();
-    await _loadSource();
+  Future<void> _saveCfg(MapSourceConfig cfg) async {
+    setState(() {
+      _cfg = cfg;
+      _active = _resolve(cfg.kind);
+    });
+    await cfg.save();
   }
 
-  /// Satellite tiles for the chosen source. Esri is capped at the deepest level with real images.
-  TileLayer _tiles() {
-    if (_src.kind == MapSourceKind.mapbox) {
-      return TileLayer(
-        urlTemplate: 'https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}?access_token=${_src.mapboxToken.trim()}',
-        userAgentPackageName: 'com.solarplanner.calculator',
-        tileSize: 512,
-        zoomOffset: -1,
-        maxNativeZoom: 22,
-        maxZoom: 22,
-        errorTileCallback: (tile, error, stack) {
-          if (!_tileFailed && mounted) setState(() => _tileFailed = true);
+  void _pickSource() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: C.card,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          Widget option(MapSourceKind kind, String title, String sub) => RadioListTile<MapSourceKind>(
+                value: kind,
+                groupValue: _cfg.kind,
+                onChanged: (v) async {
+                  await _saveCfg(MapSourceConfig(kind: v!, labels: _cfg.labels));
+                  setSheet(() {});
+                },
+                title: Text(title),
+                subtitle: Text(sub),
+                contentPadding: EdgeInsets.zero,
+              );
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Map imagery', style: TextStyle(color: C.text, fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              option(MapSourceKind.auto, 'Auto (sharpest here)', 'Checks both free layers at this site and uses the one with closer real imagery.'),
+              option(MapSourceKind.esri, 'Esri World Imagery', 'The standard free satellite layer.'),
+              option(MapSourceKind.clarity, 'Esri Clarity', 'A newer free layer, sharper in many areas.'),
+              SwitchListTile(
+                value: _cfg.labels,
+                onChanged: (v) async {
+                  await _saveCfg(MapSourceConfig(kind: _cfg.kind, labels: v));
+                  setSheet(() {});
+                },
+                title: const Text('Place names and boundaries'),
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _probing
+                    ? 'Checking imagery detail at this site…'
+                    : 'Real imagery here: Esri to zoom ${_nativeZoom[MapSourceKind.esri]}, Clarity to zoom ${_nativeZoom[MapSourceKind.clarity]}. Closer views are enlarged.',
+                style: TextStyle(color: C.mute, fontSize: 12),
+              ),
+            ]),
+          );
         },
-      );
-    }
-    return TileLayer(
-      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      userAgentPackageName: 'com.solarplanner.calculator',
-      maxNativeZoom: _esriZoom,
-      maxZoom: 21,
+      ),
     );
+  }
+
+  /// Satellite imagery for the chosen source, enlarged past the deepest real level, plus optional labels.
+  List<Widget> _tiles() => [
+        TileLayer(
+          key: ValueKey('imagery-${_active.name}-${_nativeZoom[_active]}'),
+          urlTemplate: imageryUrlTemplate(_active),
+          userAgentPackageName: 'com.solarplanner.calculator',
+          maxNativeZoom: _nativeZoom[_active] ?? 17,
+          maxZoom: 23,
+        ),
+        if (_cfg.labels)
+          TileLayer(
+            urlTemplate: labelsUrlTemplate,
+            userAgentPackageName: 'com.solarplanner.calculator',
+            maxNativeZoom: 18,
+            maxZoom: 23,
+          ),
+      ];
+
+  void _zoomBy(double delta) {
+    final cam = _mapCtrl.camera;
+    _mapCtrl.move(cam.center, (cam.zoom + delta).clamp(2.0, 23.0).toDouble());
   }
 
   /// OpenStreetMap building outlines around the site, so the roof shape shows on the imagery.
@@ -269,7 +283,12 @@ class _RoofMapPageState extends State<RoofMapPage> {
               options: MapOptions(
                 initialCenter: center,
                 initialZoom: 18,
-                maxZoom: _src.kind == MapSourceKind.mapbox ? 22 : 21,
+                minZoom: 2,
+                maxZoom: 23,
+                onPositionChanged: (cam, _) {
+                  final e = cam.zoom > (_nativeZoom[_active] ?? 17) + 0.5;
+                  if (e != _enlarged) setState(() => _enlarged = e);
+                },
                 onTap: (_, p) {
                   if (closed) return;
                   if (points.isEmpty) {
@@ -287,7 +306,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 },
               ),
               children: [
-                _tiles(),
+                ..._tiles(),
                 if (_buildings.isNotEmpty)
                   PolygonLayer(polygons: [
                     for (final b in _buildings)
@@ -303,8 +322,8 @@ class _RoofMapPageState extends State<RoofMapPage> {
                   for (var i = 0; i < points.length; i++)
                     Marker(point: points[i], width: 26, height: 26, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: C.green, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)))),
                 ]),
-                RichAttributionWidget(attributions: [
-                  TextSourceAttribution(_src.kind == MapSourceKind.mapbox ? 'Imagery: © Mapbox, © Maxar' : 'Imagery: Esri, Maxar, Earthstar Geographics'),
+                const RichAttributionWidget(attributions: [
+                  const TextSourceAttribution('Imagery: Esri, Maxar, Earthstar Geographics'),
                   TextSourceAttribution('Buildings: OpenStreetMap contributors'),
                 ]),
               ],
@@ -320,19 +339,35 @@ class _RoofMapPageState extends State<RoofMapPage> {
               ),
             ),
             Positioned(
+              right: 10,
+              top: 64,
+              child: Column(children: [
+                FloatingActionButton.small(heroTag: 'roof-zoom-in', tooltip: 'Zoom in', onPressed: () => _zoomBy(1), child: const Icon(Icons.add)),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(heroTag: 'roof-zoom-out', tooltip: 'Zoom out', onPressed: () => _zoomBy(-1), child: const Icon(Icons.remove)),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  heroTag: 'roof-zoom-site',
+                  tooltip: 'Back to site',
+                  onPressed: () => _mapCtrl.move(center, 19),
+                  child: const Icon(Icons.my_location),
+                ),
+              ]),
+            ),
+            Positioned(
               left: 10,
               bottom: 10,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), borderRadius: BorderRadius.circular(12)),
                 child: Text(
-                  _tileFailed
-                      ? 'Mapbox images did not load. Check the token under the layers button.'
-                      : _probing
-                          ? 'Checking image detail at this site…'
+                  _probing
+                      ? 'Checking image detail at this site…'
+                      : _enlarged
+                          ? 'Real imagery ends at zoom ${_nativeZoom[_active]} here; closer views are enlarged.'
                           : _loadingBuildings
-                          ? 'Loading building outlines…'
-                          : (_buildingsMsg ?? '${_buildings.length} building outline${_buildings.length == 1 ? '' : 's'} nearby'),
+                              ? 'Loading building outlines…'
+                              : (_buildingsMsg ?? '${_buildings.length} building outline${_buildings.length == 1 ? '' : 's'} nearby'),
                   style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ),
